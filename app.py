@@ -13,18 +13,124 @@ from scanner.check_storage_encryption import check_storage_encryption
 from scanner.check_vms import list_vms_with_public_ip
 from scanner.check_nsg import check_open_nsg_rules
 from scanner.check_function_apps import check_unrestricted_function_apps
-from db import dao
 
-# ------------- SCAN ENGINE (parallel) -------------
-def run_all_checks():
+# AWS modules
+from scanner.utils_aws import aws_creds_ok
+from scanner.inventory_aws import list_s3_buckets
+from scanner.checks_aws_s3 import check_s3_public_access
+
+from db import dao
+from scanner.utils import (
+    creds_ok,
+    AZURE_CLIENT_ID,
+    AZURE_CLIENT_SECRET,
+    AZURE_TENANT_ID,
+    AZURE_SUBSCRIPTION_ID,
+)
+
+
+# ------------- AWS SCAN (parallel) -------------
+def list_s3_buckets_wrapper():
+    """Wrapper to handle AWS not configured gracefully"""
+    if not aws_creds_ok():
+        return []  # Skip AWS if not configured
+    try:
+        return list_s3_buckets()
+    except Exception as e:
+        print(f"AWS S3 scan skipped: {e}")
+        return []
+
+
+def validate_azure_credentials():
+    """Validate Azure credentials by attempting a lightweight API call.
+
+    Returns:
+        (bool, str): (is_valid, message)
+    """
+    if not creds_ok():
+        return (
+            False,
+            "Azure credentials missing. Please set AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID, and AZURE_SUBSCRIPTION_ID in your .env or environment.",
+        )
+    try:
+        # Import here to avoid failing when azure libs are not installed for other flows
+        from azure.identity import ClientSecretCredential
+        from azure.mgmt.resource import SubscriptionClient
+
+        cred = ClientSecretCredential(
+            tenant_id=AZURE_TENANT_ID,
+            client_id=AZURE_CLIENT_ID,
+            client_secret=AZURE_CLIENT_SECRET,
+        )
+        sub_client = SubscriptionClient(cred)
+        # Attempt a small call to validate credentials
+        _ = next(sub_client.subscriptions.list())
+        return True, "Azure credentials appear valid."
+    except StopIteration:
+        # Account has no subscriptions but auth succeeded
+        return True, "Azure authentication successful (no subscriptions found)."
+    except Exception as e:
+        return False, f"Azure authentication failed: {e}"
+
+
+def validate_aws_credentials():
+    """Validate AWS credentials by calling STS GetCallerIdentity.
+
+    Returns:
+        (bool, str): (is_valid, message)
+    """
+    if not aws_creds_ok():
+        return (
+            False,
+            "AWS credentials missing. Please set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in your .env or environment.",
+        )
+    try:
+        # Use existing utility to get a client
+        sts = None
+        try:
+            sts = __import__(
+                "scanner.utils_aws", fromlist=["get_aws_client"]
+            ).get_aws_client("sts")
+        except Exception:
+            # fallback to boto3 directly
+            import boto3
+
+            sts = boto3.client("sts")
+        sts.get_caller_identity()
+        return True, "AWS credentials appear valid."
+    except Exception as e:
+        return False, f"AWS authentication failed: {e}"
+
+
+def run_all_checks(scan_azure: bool = True, scan_aws: bool = False):
+    """Run selected scans in parallel.
+
+    Args:
+        scan_azure: whether to include Azure scans (storage, vms, nsgs, functionapps)
+        scan_aws: whether to include AWS scans (s3)
+
+    Returns:
+        list of findings
+    """
     findings = []
     with concurrent.futures.ThreadPoolExecutor() as executor:
-        futures = {
-            executor.submit(list_storage_accounts): "storage",
-            executor.submit(list_vms_with_public_ip): "vms",
-            executor.submit(check_open_nsg_rules): "nsgs",
-            executor.submit(check_unrestricted_function_apps): "functionapps",
-        }
+        futures = {}
+
+        # Schedule Azure checks only if requested
+        if scan_azure:
+            futures[executor.submit(list_storage_accounts)] = "storage"
+            futures[executor.submit(list_vms_with_public_ip)] = "vms"
+            futures[executor.submit(check_open_nsg_rules)] = "nsgs"
+            futures[executor.submit(check_unrestricted_function_apps)] = "functionapps"
+
+        # Schedule AWS checks only if requested
+        if scan_aws:
+            futures[executor.submit(list_s3_buckets_wrapper)] = "aws_s3"
+
+        # If nothing selected, return empty findings
+        if not futures:
+            return findings
+
         for future in concurrent.futures.as_completed(futures):
             service = futures[future]
             try:
@@ -32,29 +138,38 @@ def run_all_checks():
                 if service == "storage":
                     findings += check_storage_public_blob_access(result)
                     findings += check_storage_encryption(result)
+                elif service == "aws_s3":
+                    if result:  # Only check if buckets were returned
+                        findings += check_s3_public_access(result)
                 else:
                     findings += result
             except Exception as e:
-                findings.append({
-                    "rule_id": "ERROR",
-                    "service": service,
-                    "title": f"Error scanning {service}",
-                    "severity": "Low",
-                    "resource_id": "-",
-                    "evidence": str(e),
-                    "remediation": []
-                })
+                findings.append(
+                    {
+                        "rule_id": "ERROR",
+                        "service": service,
+                        "title": f"Error scanning {service}",
+                        "severity": "Low",
+                        "resource_id": "-",
+                        "evidence": str(e),
+                        "remediation": [],
+                    }
+                )
     return findings
+
 
 # ------------- UI PAGES -----------------
 def landing_page():
-    st.title("☁️ Azure Misconfiguration Auto Scanner")
-    st.markdown("""
+    st.title("☁️ Multi-Cloud Misconfiguration Auto Scanner")
+    st.markdown(
+        """
     ## 🔐 Welcome!
-    A **next-gen CSPM-lite tool** to automatically detect misconfigurations in your Azure cloud.
+    A **next-gen CSPM-lite tool** to automatically detect misconfigurations in your Azure and AWS cloud environments.
     
     ### 🚀 Features:
-    - Fast **parallel scans** across Azure resources
+    - Fast **parallel scans** across Azure and AWS resources
+    - **Azure**: Storage Accounts, VMs, NSGs, Function Apps
+    - **AWS**: S3 Buckets (public access detection)
     - Smart **SQLite persistence** (trend history)
     - Intuitive **Findings Explorer** with filters & search
     - Beautiful **charts** & KPIs for risk posture
@@ -63,15 +178,51 @@ def landing_page():
     - 🤖 **GenAI Assistant** (explain findings in plain English, coming soon)
 
     ---
-    """)
+    """
+    )
+    # Let user choose which cloud(s) to scan
+    col_a, col_b = st.columns(2)
+    with col_a:
+        scan_azure = st.checkbox("Scan Azure", value=True)
+    with col_b:
+        scan_aws = st.checkbox("Scan AWS", value=False)
+
     if st.button("🔥 Run Quick Scan Now"):
-        run_id = dao.start_run()
-        with st.spinner("Running parallel scan..."):
-            findings = run_all_checks()
-            dao.save_findings(run_id, findings)
-            dao.finish_run(run_id)
-        st.success(f"✅ Scan finished with {len(findings)} findings.")
-        st.json(findings)
+        if not scan_azure and not scan_aws:
+            st.warning("No cloud selected. Please select at least one cloud to scan.")
+        else:
+            # Validate credentials for selected clouds and show UI messages if missing/invalid
+            invalid = False
+            if scan_azure:
+                ok, msg = validate_azure_credentials()
+                if not ok:
+                    st.error(f"Azure credential error: {msg}")
+                    invalid = True
+            if scan_aws:
+                ok, msg = validate_aws_credentials()
+                if not ok:
+                    st.error(f"AWS credential error: {msg}")
+                    invalid = True
+
+            if invalid:
+                st.info(
+                    "Fix credentials or uncheck the cloud you don't want to scan, then try again."
+                )
+            else:
+                run_id = dao.start_run()
+                clouds = []
+                if scan_azure:
+                    clouds.append("Azure")
+                if scan_aws:
+                    clouds.append("AWS")
+                spinner_msg = f"Running parallel scan for: {', '.join(clouds)}..."
+                with st.spinner(spinner_msg):
+                    findings = run_all_checks(scan_azure=scan_azure, scan_aws=scan_aws)
+                    dao.save_findings(run_id, findings)
+                    dao.finish_run(run_id)
+                st.success(f"Scan finished with {len(findings)} findings.")
+                st.json(findings)
+
 
 def dashboard_page():
     import pandas as pd
@@ -90,7 +241,9 @@ def dashboard_page():
     lows = sum(1 for f in findings if f["severity"] == "Low")
 
     # Highlight storage encryption findings
-    encryption_findings = [f for f in findings if f["rule_id"] == "AZ-Storage-Encryption-001"]
+    encryption_findings = [
+        f for f in findings if f["rule_id"] == "AZ-Storage-Encryption-001"
+    ]
     if encryption_findings:
         st.info(f"🔒 {len(encryption_findings)} Storage Accounts missing encryption!")
 
@@ -106,7 +259,7 @@ def dashboard_page():
         values=[highs, meds, lows],
         title="Findings by Severity",
         color=["High", "Medium", "Low"],
-        color_discrete_map={"High":"red","Medium":"orange","Low":"green"}
+        color_discrete_map={"High": "red", "Medium": "orange", "Low": "green"},
     )
     st.plotly_chart(fig)
 
@@ -123,7 +276,7 @@ def dashboard_page():
             y="findings",
             text="findings",
             markers=True,
-            title="Findings per Run Over Time"
+            title="Findings per Run Over Time",
         )
         st.plotly_chart(line)
     else:
@@ -132,6 +285,7 @@ def dashboard_page():
 
 def findings_page():
     import pandas as pd
+
     st.header("📑 Findings Explorer")
     findings = dao.get_all_findings()
     if not findings:
@@ -176,6 +330,7 @@ def findings_page():
     # Show a full-width table with wrapped evidence and remediation
     if not filtered.empty:
         import html
+
         def format_evidence(ev):
             if isinstance(ev, dict):
                 return html.escape(json.dumps(ev, indent=2, ensure_ascii=False))
@@ -183,12 +338,33 @@ def findings_page():
 
         def format_remediation(rem):
             if isinstance(rem, list):
-                return "<ul>" + "".join(f"<li>{html.escape(str(r))}</li>" for r in rem) + "</ul>"
+                return (
+                    "<ul>"
+                    + "".join(f"<li>{html.escape(str(r))}</li>" for r in rem)
+                    + "</ul>"
+                )
             return html.escape(str(rem))
 
         # Build HTML table
-        table_html = "<table style='width:100%;table-layout:fixed;word-break:break-word;'>"
-        table_html += "<tr>" + "".join(f"<th>{col}</th>" for col in ["Rule ID", "Service", "Title", "Severity", "Resource", "Evidence", "Remediation"]) + "</tr>"
+        table_html = (
+            "<table style='width:100%;table-layout:fixed;word-break:break-word;'>"
+        )
+        table_html += (
+            "<tr>"
+            + "".join(
+                f"<th>{col}</th>"
+                for col in [
+                    "Rule ID",
+                    "Service",
+                    "Title",
+                    "Severity",
+                    "Resource",
+                    "Evidence",
+                    "Remediation",
+                ]
+            )
+            + "</tr>"
+        )
         for _, row in filtered.iterrows():
             table_html += "<tr>"
             table_html += f"<td>{html.escape(str(row['rule_id']))}</td>"
@@ -211,8 +387,10 @@ def database_page():
     st.write("Raw DB contents:")
     st.json(findings)
 
+
 from reports.generate_report import generate_report
 import os
+
 
 def reports_page():
     st.header("📝 Reports")
@@ -243,7 +421,13 @@ def main():
     with st.sidebar:
         selected = option_menu(
             "Navigation",
-            ["Landing Page", "Dashboard", "Findings Explorer", "Database Browser", "Reports"],
+            [
+                "Landing Page",
+                "Dashboard",
+                "Findings Explorer",
+                "Database Browser",
+                "Reports",
+            ],
             icons=["house", "bar-chart", "search", "database", "file-earmark-text"],
             menu_icon="cast",
             default_index=0,
@@ -258,6 +442,7 @@ def main():
         database_page()
     elif selected == "Reports":
         reports_page()
+
 
 if __name__ == "__main__":
     main()
