@@ -5,7 +5,8 @@
 ![Cloud Security](https://img.shields.io/badge/Cloud-Security-blue?style=for-the-badge)
 ![Azure](https://img.shields.io/badge/Azure-0078D4?style=for-the-badge&logo=microsoft-azure&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
+![React](https://img.shields.io/badge/React-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
 
 **A next-generation CSPM-lite tool for automatically detecting misconfigurations in your Azure cloud infrastructure**
 
@@ -17,7 +18,7 @@
 
 ## 📖 Overview
 
-The **Cloud Misconfiguration Auto Scanner** is an intelligent, automated security tool designed to help organizations identify and remediate security misconfigurations in their Azure cloud environments. Built with modern Python technologies and featuring an intuitive Streamlit-based web interface, this tool provides comprehensive security scanning capabilities with real-time analysis and reporting.
+The **Cloud Misconfiguration Auto Scanner** is an intelligent, automated security tool designed to help organizations identify and remediate security misconfigurations in their Azure cloud environments. Built with a Python scanning engine and a React/Vite frontend, this tool provides comprehensive security scanning capabilities with real-time analysis and reporting.
 
 ### 🎯 Key Objectives
 
@@ -36,11 +37,11 @@ The **Cloud Misconfiguration Auto Scanner** is an intelligent, automated securit
 - **Multi-threaded Scanning**: Parallel execution for improved performance
 
 ### 📊 **Intelligent Dashboard & Reporting**
-- **Interactive Web Interface**: Modern Streamlit-based UI with intuitive navigation
-- **Real-time Analytics**: Live dashboard with severity-based metrics and charts
+- **Interactive Web Interface**: React/Vite frontend with an AI Analyst chat, dashboard, and findings explorer
+- **Real-time Analytics**: Live dashboard with severity-based metrics, service breakdown, and charts
 - **Findings Explorer**: Advanced filtering and search capabilities
 - **Evidence Collection**: Detailed evidence capture for each finding
-- **Export Capabilities**: Generate comprehensive security reports (HTML/PDF - Coming Soon)
+- **Export Capabilities**: In-app report viewer, plus server-side PDF export via `reports/generate_report.py`
 
 ### 🗄️ **Data Management & Persistence**
 - **SQLite Database**: Persistent storage for scan results and historical data
@@ -58,25 +59,24 @@ The **Cloud Misconfiguration Auto Scanner** is an intelligent, automated securit
 ## 🏗️ Architecture
 
 ```
-┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
-│   Streamlit UI      │    │   Scanner Engine    │    │   Azure Resources   │
-│                     │    │                     │    │                     │
-│ • Landing Page      │◄──►│ • Parallel Executor │◄──►│ • Storage Accounts  │
-│ • Dashboard         │    │ • Security Checks   │    │ • Virtual Machines  │
-│ • Findings Explorer │    │ • Evidence Collector│    │ • Network Sec Groups│
-│ • Database Browser  │    │                     │    │ • Public IPs        │
-│ • Reports           │    │                     │    │                     │
-└─────────────────────┘    └─────────────────────┘    └─────────────────────┘
-           │                           │                           │
-           ▼                           ▼                           ▼
-┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
-│   SQLite Database   │    │   Azure SDK         │    │   Service Principal │
-│                     │    │                     │    │                     │
-│ • Scan Runs         │    │ • Storage Mgmt      │    │ • Client ID         │
-│ • Findings          │    │ • Compute Mgmt      │    │ • Client Secret     │
-│ • Evidence          │    │ • Network Mgmt      │    │ • Tenant ID         │
-│ • Remediation       │    │ • Identity          │    │ • Subscription ID   │
-└─────────────────────┘    └─────────────────────┘    └─────────────────────┘
+┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
+│  React/Vite Frontend│    │   Flask API          │    │   Scanner Engine    │    │   Azure Resources   │
+│                     │    │                     │    │                     │    │                     │
+│ • Dashboard         │◄──►│ • /api/findings     │◄──►│ • Parallel Executor │◄──►│ • Storage Accounts  │
+│ • Findings Explorer │    │ • /api/runs         │    │ • Security Checks   │    │ • Virtual Machines  │
+│ • Reports Viewer    │    │ • /api/trend        │    │ • Evidence Collector│    │ • Network Sec Groups│
+│ • AI Analyst Chat   │    │ • /api/scan         │    │                     │    │ • Public IPs        │
+└─────────────────────┘    └─────────────────────┘    └─────────────────────┘    └─────────────────────┘
+                                       │                           │                           │
+                                       ▼                           ▼                           ▼
+                            ┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
+                            │   SQLite Database   │    │   Azure SDK         │    │   Service Principal │
+                            │                     │    │                     │    │                     │
+                            │ • Scan Runs         │    │ • Storage Mgmt      │    │ • Client ID         │
+                            │ • Findings          │    │ • Compute Mgmt      │    │ • Client Secret     │
+                            │ • Evidence          │    │ • Network Mgmt      │    │ • Tenant ID         │
+                            │ • Remediation       │    │ • Identity          │    │ • Subscription ID   │
+                            └─────────────────────┘    └─────────────────────┘    └─────────────────────┘
 ```
 
 ## 🚀 Quick Start
@@ -84,6 +84,7 @@ The **Cloud Misconfiguration Auto Scanner** is an intelligent, automated securit
 ### Prerequisites
 
 - **Python 3.8+** (Recommended: Python 3.12)
+- **Node.js 18+** (for the frontend)
 - **Azure Subscription** with appropriate permissions
 - **Azure Service Principal** with read access to resources
 
@@ -122,10 +123,15 @@ The **Cloud Misconfiguration Auto Scanner** is an intelligent, automated securit
 
 5. **Run the application**
    ```bash
-   # Web Interface
-   streamlit run app.py
-   
-   # CLI Scanner
+   # Backend API (serves the frontend's data)
+   python server.py
+
+   # Frontend (in a second terminal)
+   cd frontend
+   npm install
+   npm run dev
+
+   # CLI Scanner (optional, standalone)
    python run_scan.py
    ```
 
@@ -165,17 +171,19 @@ DB_PATH=./scanner_azure.db
 
 ### Web Interface
 
-1. **Launch the application**
+1. **Launch the backend and frontend**
    ```bash
-   streamlit run app.py
+   python server.py          # terminal 1, http://localhost:5000
+   cd frontend && npm run dev  # terminal 2, http://localhost:3000 (or next free port)
    ```
 
-2. **Navigate to `http://localhost:8501`**
+2. **Navigate to the frontend URL Vite prints (e.g. `http://localhost:3000`)**
 
-3. **Start scanning from the Landing Page**
-   - Click "🔥 Run Quick Scan Now"
-   - Monitor progress in real-time
-   - Review findings in the Dashboard
+3. **Switch off mock data**
+   - Go to Settings, select "REAL BACKEND", confirm the API URL points at `server.py`
+   - Trigger a scan from the Dashboard and review findings
+
+   By default the frontend runs against built-in mock data with no backend required — useful for a quick look without Azure credentials.
 
 ### Command Line Interface
 
@@ -189,14 +197,10 @@ python run_nsg_scan.py  # NSG-only scan
 
 ### 📊 Dashboard Features
 
-#### Landing Page
-- Project overview and quick scan initiation
-- Real-time scan progress and results summary
-
 #### Dashboard
-- Security metrics overview
-- Severity-based pie charts
-- High-level KPIs and trends
+- Security metrics overview (total/high/medium/runs KPIs)
+- Severity-distribution and vulnerability-trend charts
+- Findings-by-service breakdown, top affected resources, and a cloud accounts/resource-group overview
 
 #### Findings Explorer
 - Detailed findings table with severity color-coding
@@ -204,10 +208,13 @@ python run_nsg_scan.py  # NSG-only scan
 - Sortable columns and search functionality
 - Evidence and remediation details
 
-#### Database Browser
-- Raw database contents inspection
-- JSON-formatted findings data
-- Audit trail and scan history
+#### Reports
+- Generate a report for any scan run, view it in-app, print/export
+- One sample report ships out of the box so the page isn't empty on first load
+
+#### AI Analyst
+- Gemini-powered chat that can query findings, trigger scans, and navigate the app
+- Falls back to a local simulated responder if no Gemini API key is configured
 
 ## 🔍 Security Checks
 
@@ -240,13 +247,20 @@ Cloud_Misconfiguration_Auto_Scanner/
 ├── 📄 .env.example                 # Environment template
 ├── 📄 .gitignore                   # Git ignore rules
 │
-├── 🎯 app.py                       # Main Streamlit application
-├── 🔍 run_scan.py                  # CLI scanner entry point
+├── 🌐 frontend/                    # React/Vite frontend (talks to server.py)
+│   ├── App.tsx                     # Routes, top bar, notifications
+│   ├── components/                 # Dashboard, FindingsTable, Reports, AIChat, Settings...
+│   └── services/                   # api.ts (backend client), mockData.ts
+│
+├── 🔌 server.py                    # Flask API — what the frontend talks to
+├── 🔍 run_scan.py                  # CLI / full scanner entry point
 ├── 🔍 run_nsg_scan.py             # NSG-specific scanner
 │
 ├── 📊 db/                          # Database layer
 │   ├── models.py                   # SQLAlchemy models
 │   └── dao.py                      # Data access operations
+│
+├── 📝 reports/                     # Server-side PDF report generation
 │
 └── 🛡️ scanner/                     # Security scanning modules
     ├── utils.py                    # Configuration utilities
@@ -307,9 +321,15 @@ Error: Insufficient permissions to access resource
 
 #### Module Import Errors
 ```
-ModuleNotFoundError: No module named 'streamlit'
+ModuleNotFoundError: No module named 'flask'
 ```
 **Solution**: Install dependencies with `pip install -r requirements.txt`
+
+#### Frontend won't load data
+```
+API Error: Failed to fetch findings
+```
+**Solution**: Confirm `python server.py` is running on port 5000, and that the frontend's Settings page has "REAL BACKEND" selected with the matching API URL (or leave it on "MOCK DATA" if you just want to browse the UI without Azure creds)
 
 #### Database Connection Issues
 ```
@@ -365,7 +385,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 🙏 Acknowledgments
 
 - **Azure SDK Team** for comprehensive Azure management libraries
-- **Streamlit Community** for the excellent web framework
+- **React/Vite Community** for the frontend tooling
 - **SQLAlchemy Project** for robust database ORM
 - **Python Security Community** for cloud security best practices
 
