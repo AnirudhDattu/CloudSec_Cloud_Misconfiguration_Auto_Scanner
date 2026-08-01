@@ -111,10 +111,13 @@ Run the following commands to verify your setup:
 
 ```bash
 # Test Python imports
-python -c "import streamlit, azure.identity; print('Dependencies OK')"
+python -c "import flask, azure.identity; print('Dependencies OK')"
 
-# Test basic app launch (should open browser)
-streamlit run app.py --server.headless true --server.port 8502
+# Test basic API launch
+python server.py
+
+# Test the frontend (separate terminal)
+cd frontend && npm install && npm run dev
 ```
 
 ## 🔄 Development Workflow
@@ -160,7 +163,7 @@ Use descriptive branch names with prefixes:
    
    # Test the application
    python run_scan.py  # CLI test
-   streamlit run app.py  # UI test
+   python server.py    # API test — then check the frontend against it
    ```
 
 5. **Commit your changes**
@@ -209,7 +212,7 @@ import os
 from datetime import datetime
 
 # Third-party imports
-import streamlit as st
+from flask import Flask
 from azure.identity import ClientSecretCredential
 
 # Local application imports
@@ -261,7 +264,7 @@ black .
 black --check .
 
 # Format specific files
-black app.py scanner/
+black server.py scanner/
 ```
 
 ### Linting
