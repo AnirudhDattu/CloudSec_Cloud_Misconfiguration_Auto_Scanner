@@ -1,7 +1,7 @@
 // components/Landing.tsx
 
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { triggerScan } from "../services/api";
 import {
   ChevronRight,

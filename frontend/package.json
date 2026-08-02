@@ -9,12 +9,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "react": "^19.2.0",
-    "react-router-dom": "^7.9.6",
+    "@google/genai": "latest",
     "lucide-react": "^0.554.0",
+    "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "recharts": "^3.4.1",
-    "@google/genai": "latest"
+    "react-router": "^8.3.0",
+    "recharts": "^3.4.1"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
